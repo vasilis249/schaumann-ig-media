@@ -12,7 +12,7 @@ import urllib.error, urllib.parse, urllib.request
 D = pathlib.Path(__file__).resolve().parent
 API = "https://graph.instagram.com/v22.0/"
 REPO = "vasilis249/schaumann-ig-media"
-MIN_HOURS = 20
+MIN_HOURS = 16  # ένα τη μέρα, με περιθώριο αν το χθεσινό βγήκε αργά
 TRAILER = "\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01UaQEVB1ju6WBdwzd73FG2U"
 
 
