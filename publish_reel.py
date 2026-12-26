@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Ανεβάζει το επόμενο reel της σειράς (queue.json) στο @agrinerra, ένα τη μέρα.
+"""Ανεβάζει στο @agrinerra το reel που έχει το ημερολόγιο (queue.json) για σήμερα, ένα τη μέρα.
 
-    python3 publish_reel.py              # έλεγχος, δεν δημοσιεύει τίποτα
+    python3 publish_reel.py              # έλεγχος: τι έχει σήμερα και γιατί, δεν δημοσιεύει τίποτα
     python3 publish_reel.py --publish    # δημοσιεύει ΕΝΑ reel και γράφει το log.json
 
 Θέλει IG_ACCESS_TOKEN στο περιβάλλον. Δεν το τυπώνει ποτέ. Δεν ξαναδοκιμάζει δημοσίευση στα τυφλά:
@@ -9,6 +9,7 @@
 """
 import argparse, datetime as dt, json, os, pathlib, subprocess, sys, tempfile, time
 import urllib.error, urllib.parse, urllib.request
+from zoneinfo import ZoneInfo
 D = pathlib.Path(__file__).resolve().parent
 API = "https://graph.instagram.com/v22.0/"
 REPO = "vasilis249/schaumann-ig-media"
@@ -90,6 +91,36 @@ def save(log, name, m):
     git("push", "-q", "origin", "HEAD:reels")
 
 
+def pick(plan, done, today):
+    """(reel, σημειώσεις): το σημερινό του ημερολογίου.
+
+    Αν έμεινε πίσω ένα εποχικό, παίρνει τη θέση του πρώτου reel που ισχύει όλο τον χρόνο (αυτό πάει στην πρώτη άδεια μέρα).
+    """
+    todo = [p for p in plan if p["reel"] not in done]
+    end = lambda p: p["to"] or "9999"
+    for p in todo:
+        if not (p["from"] or "") <= p["date"] <= end(p):
+            sys.exit(f"Λάθος στο queue.json: {p['reel']} στις {p['date']}, εκτός εποχής.")
+    if len({p["date"] for p in todo}) < len(todo) or len({p["reel"] for p in plan}) < len(plan):
+        sys.exit("Λάθος στο queue.json: δύο reels την ίδια μέρα, ή το ίδιο reel δύο φορές.")
+    now = next((p for p in todo if p["date"] == today), None)
+    late = sorted((p for p in todo if p["date"] < today <= end(p)), key=end)
+    if late and (now is None or (late[0]["to"] and not now["to"])):
+        now = late[0]
+    notes = [f"Έμεινε πίσω: {p['reel']} ({p['date']}). " + ("Θα μπει μόνο του." if p in late else f"Η εποχή του πέρασε στις {p['to']}.")
+             for p in todo if p["date"] < today and p is not now]
+    after = min((p for p in todo if p["date"] > today), key=lambda p: p["date"], default=None)
+    if after:
+        notes.append(f"Μετά: {after['date']} {after['reel']}")
+    days, row = {p["date"] for p in todo}, 0
+    while str(dt.date.fromisoformat(today) + dt.timedelta(row)) in days:
+        row += 1
+    notes.append(f"Μένουν {len(todo)} reels. Συνεχόμενες μέρες με reel, μαζί με σήμερα: {row}.")
+    if row < 30:
+        notes.append("ΠΡΟΣΟΧΗ: λιγότερο από ένας μήνας με reel κάθε μέρα. Χρειάζονται καινούργια για την εποχή που έρχεται.")
+    return now, notes
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--publish", action="store_true")
@@ -97,12 +128,12 @@ def main():
     if not os.environ.get("IG_ACCESS_TOKEN"):
         sys.exit("Λείπει το IG_ACCESS_TOKEN.")
     git("pull", "-q", "--ff-only", "origin", "reels")
-    queue, log = (json.loads((D / f).read_text()) for f in ("queue.json", "log.json"))
-    done = {x["name"] for x in log}
-    todo = [q for q in queue if q not in done]
-    if not todo:
-        sys.exit("Τελείωσαν τα reels της σειράς.")
-    name = todo[0]
+    plan, log = (json.loads((D / f).read_text()) for f in ("queue.json", "log.json"))
+    p, notes = pick(plan, {x["name"] for x in log}, str(dt.datetime.now(ZoneInfo("Europe/Athens")).date()))
+    print("\n".join(notes))
+    if not p:
+        return print("Σήμερα το ημερολόγιο δεν έχει reel. Δεν ανεβάζω τίποτα.")
+    name = p["reel"]
     caption = (D / "captions" / f"{name}.txt").read_text().strip()
     m = live(caption)
     if m:
@@ -113,7 +144,9 @@ def main():
         h = (dt.datetime.now(dt.timezone.utc) - last).total_seconds() / 3600
         if h < MIN_HOURS:
             sys.exit(f"Το προηγούμενο reel ανέβηκε πριν από {h:.0f} ώρες. Ένα τη μέρα: δεν ανεβάζω άλλο.")
-    print(f"Επόμενο: {name} · μένουν {len(todo)}\n---\n{caption}\n---")
+    print(f"Σήμερα: {name} · {p['topic']} · {p['season']}: {p['why']}\n---\n{caption}\n---")
+    if p.get("check"):
+        print("ΠΡΙΝ ΑΝΕΒΕΙ:", p["check"])
     if not a.publish:
         return print("Έλεγχος OK. Για δημοσίευση: --publish")
     video, cover = cdn(name)
@@ -144,8 +177,6 @@ def main():
     m = call(mid, fields="id,permalink,timestamp")
     print("Δημοσιεύτηκε:", m["permalink"])
     save(log, name, m)
-    if len(todo) <= 8:
-        print(f"ΠΡΟΣΟΧΗ: μένουν {len(todo) - 1} reels στη σειρά.")
 
 
 if __name__ == "__main__":
