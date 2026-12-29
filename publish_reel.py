@@ -150,7 +150,8 @@ def main():
     if not a.publish:
         return print("Έλεγχος OK. Για δημοσίευση: --publish")
     video, cover = cdn(name)
-    cid = call("me/media", True, media_type="REELS", video_url=video, cover_url=cover, caption=caption, share_to_feed="true")["id"]
+    # Η φωνή είναι ρεαλιστική και φτιαγμένη με AI: το Instagram ζητά την ετικέτα, αλλιώς δεν προτείνει το reel σε νέο κοινό (ανακοίνωση 2/12/2026).
+    cid = call("me/media", True, media_type="REELS", video_url=video, cover_url=cover, caption=caption, share_to_feed="true", is_ai_generated="true")["id"]
     for _ in range(90):
         s = call(cid, fields="status_code,status")
         if s.get("status_code") == "FINISHED":
